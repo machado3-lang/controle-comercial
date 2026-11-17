@@ -94,6 +94,40 @@
                     <label class="block text-xs font-medium text-cyan-400 mb-1">Observação</label>{{ ajuda('pedido.observacao') }}
                     <textarea class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="observacao" rows="2">{{ pedido.observacao if pedido else '' }}</textarea>
                 </div>
+
+                {# Pagamento ja no orcamento: forma + condicao/parcelamento ficam
+                   salvos no pedido e pre-preenchem o "Finalizar Pedido" depois. #}
+                <div class="border-b border-slate-800/50 mt-6 mb-4">
+                    <h5 class="text-cyan-400 pb-2"><i data-lucide="wallet" class="w-4 h-4 inline me-1"></i> Pagamento</h5>
+                </div>
+                <div class="grid grid-cols-12 gap-3 mb-4">
+                    <div class="col-span-6 lg:col-span-4">
+                        <label class="block text-xs font-medium text-cyan-400 mb-1">Forma de Pagamento</label>{{ ajuda('pedido.forma_pagamento') }}
+                        <select class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="forma_pagamento" id="formaPagamento">
+                            {% for valor, rotulo in OPCOES_FORMA_PAGAMENTO %}
+                            <option value="{{ valor }}" {% if (pedido.forma_pagamento if pedido and pedido.forma_pagamento else 'avista') == valor %}selected{% endif %}>{{ rotulo }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-span-6 lg:col-span-4">
+                        <label class="block text-xs font-medium text-emerald-400 mb-1">Condição de Pagamento</label>{{ ajuda('pedido.condicao_pagamento') }}
+                        <select id="condicaoPagamento" data-target-parcelas="numParcelas" data-target-venc="primeiroVencimento" data-target-intervalo="intervaloDias" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50">
+                            <option value="">-- Manual --</option>
+                        </select>
+                    </div>
+                    <div class="col-span-4 lg:col-span-1">
+                        <label class="block text-xs font-medium text-cyan-400 mb-1">Parcelas</label>{{ ajuda('pedido.parcelamento') }}
+                        <input type="number" min="1" max="60" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="num_parcelas" id="numParcelas" value="{{ (pedido.num_parcelas or 1) if pedido else 1 }}">
+                    </div>
+                    <div class="col-span-4 lg:col-span-2">
+                        <label class="block text-xs font-medium text-cyan-400 mb-1">1º Vencimento</label>
+                        <input type="date" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="primeiro_vencimento" id="primeiroVencimento" value="{% if pedido and pedido.primeiro_vencimento %}{{ pedido.primeiro_vencimento.isoformat() }}{% elif pedido and pedido.data %}{{ pedido.data.isoformat() }}{% else %}{{ hoje }}{% endif %}">
+                    </div>
+                    <div class="col-span-4 lg:col-span-1">
+                        <label class="block text-xs font-medium text-cyan-400 mb-1">Intervalo (dias)</label>
+                        <input type="number" min="1" max="365" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="intervalo_dias" id="intervaloDias" value="{{ (pedido.intervalo_dias or 30) if pedido else 30 }}">
+                    </div>
+                </div>
                 {# Os campos de desconto ficam no card Resumo (fora do form), por
                    isso o valor viaja nestes hidden, espelhando a NFe avulsa. #}
                 <input type="hidden" name="desconto_percentual" id="descontoPercentualHidden" value="{{ (pedido.desconto_percentual or 0) if pedido else 0 }}">

@@ -15,8 +15,18 @@
         <div><strong class="text-cyan-300">Data:</strong> <span class="text-slate-100">{{ pedido.data.strftime('%d/%m/%Y') if pedido.data else '-' }}</span></div>
     </div>
 
-    {% if pedido.tipo_pedido == 'venda' and pedido.status == 'faturado' %}
-    <div class="px-4 pb-2"><strong class="text-cyan-300">Forma de Pagamento:</strong> <span class="text-slate-100">{{ FORMAS_PAGAMENTO.get(pedido.forma_pagamento, '-') if pedido.forma_pagamento else '-' }}</span></div>
+    {% if pedido.forma_pagamento %}
+    <div class="px-4 pb-2">
+        <strong class="text-cyan-300">Forma de Pagamento:</strong>
+        <span class="text-slate-100">{{ FORMAS_PAGAMENTO.get(pedido.forma_pagamento, pedido.forma_pagamento) }}</span>
+        {% if pedido.num_parcelas and pedido.num_parcelas > 1 %}
+        <span class="text-xs text-slate-400 ms-2">
+            {{ pedido.num_parcelas }}x de {{ pedido.intervalo_dias or 30 }} dias{% if pedido.primeiro_vencimento %} &middot; 1º venc. {{ pedido.primeiro_vencimento.strftime('%d/%m/%Y') }}{% endif %}
+        </span>
+        {% elif pedido.primeiro_vencimento %}
+        <span class="text-xs text-slate-400 ms-2">Vencimento {{ pedido.primeiro_vencimento.strftime('%d/%m/%Y') }}</span>
+        {% endif %}
+    </div>
     {% endif %}
 
     <div class="p-4">
@@ -146,11 +156,9 @@
             <label class="block text-xs font-medium text-cyan-400 mb-1">Forma de Pagamento</label>
             <select class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="forma_pagamento">
                 <option value="">Selecione...</option>
-                <option value="avista">À Vista</option>
-                <option value="aprazo">À Prazo</option>
-                <option value="cartao_credito">Cartão Crédito</option>
-                <option value="cartao_debito">Cartão Débito</option>
-                <option value="boleto">Boleto</option>
+                {% for valor, rotulo in OPCOES_FORMA_PAGAMENTO %}
+                <option value="{{ valor }}" {% if pedido.forma_pagamento == valor %}selected{% endif %}>{{ rotulo }}</option>
+                {% endfor %}
             </select>
         </div>
         <div class="flex items-end gap-3">
@@ -175,15 +183,15 @@
         <div class="lg:col-span-4 grid grid-cols-1 md:grid-cols-3 gap-3" id="parcelamentoFields">
             <div>
                 <label class="block text-xs font-medium text-cyan-400 mb-1">Nº de Parcelas</label>
-                <input type="number" min="1" max="60" value="1" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="num_parcelas" id="numParcelas">
+                <input type="number" min="1" max="60" value="{{ pedido.num_parcelas or 1 }}" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="num_parcelas" id="numParcelas">
             </div>
             <div>
                 <label class="block text-xs font-medium text-cyan-400 mb-1">1º Vencimento</label>
-                <input type="date" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="primeiro_vencimento" id="primeiroVencimento" value="{{ pedido.data.isoformat() if pedido.data else '' }}">
+                <input type="date" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="primeiro_vencimento" id="primeiroVencimento" value="{% if pedido.primeiro_vencimento %}{{ pedido.primeiro_vencimento.isoformat() }}{% elif pedido.data %}{{ pedido.data.isoformat() }}{% endif %}">
             </div>
             <div>
                 <label class="block text-xs font-medium text-cyan-400 mb-1">Intervalo (dias)</label>
-                <input type="number" min="1" max="365" value="30" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="intervalo_dias" id="intervaloDias">
+                <input type="number" min="1" max="365" value="{{ pedido.intervalo_dias or 30 }}" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50" name="intervalo_dias" id="intervaloDias">
             </div>
             <div class="md:col-span-3 hidden" id="previewParcelas">
                 <label class="block text-xs font-medium text-emerald-400 mb-1">Prévia das Parcelas</label>

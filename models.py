@@ -538,9 +538,14 @@ class StatusConsolidacao(str, enum.Enum):
 class FormaPagamento(str, enum.Enum):
     AVISTA = "avista"
     APRAZO = "aprazo"
+    DINHEIRO = "dinheiro"
+    PIX = "pix"
     CARTAO_CREDITO = "cartao_credito"
     CARTAO_DEBITO = "cartao_debito"
     BOLETO = "boleto"
+    TRANSFERENCIA = "transferencia"
+    CHEQUE = "cheque"
+    OUTRO = "outro"
 
 
 class PedidoVenda(Base):

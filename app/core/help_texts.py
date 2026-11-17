@@ -463,6 +463,20 @@ TEXTOS_AJUDA = {
         "Preço unitário do item. Vem do cadastro e pode ser ajustado neste pedido; não "
         "altera o preço do produto."
     ),
+    "pedido.forma_pagamento": (
+        "Como o cliente vai pagar (à vista, PIX, dinheiro, cartão, boleto...). Fica "
+        "salvo no orçamento e já vem escolhido no faturamento. PIX, dinheiro e cartão "
+        "entram como recebimento à vista e não geram boleto."
+    ),
+    "pedido.condicao_pagamento": (
+        "Condição cadastrada em Condições Pagamento; ao escolher, preenche o número de "
+        "parcelas, o primeiro vencimento e o intervalo. Use -- Manual -- para digitar "
+        "os três campos livremente."
+    ),
+    "pedido.parcelamento": (
+        "Número de parcelas e intervalo entre vencimentos usados para gerar as contas "
+        "a receber/boletos no faturamento do pedido."
+    ),
     "pedido.observacao": (
         "Anotação do pedido. Fica no pedido e no impresso; não vai automaticamente "
         "para a nota fiscal."

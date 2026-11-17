@@ -37,10 +37,68 @@ STATUS_PEDIDO_EDITAVEIS = (
 FORMAS_PAGAMENTO = {
     FormaPagamento.AVISTA: "À Vista",
     FormaPagamento.APRAZO: "À Prazo",
+    FormaPagamento.DINHEIRO: "Dinheiro",
+    FormaPagamento.PIX: "PIX",
     FormaPagamento.CARTAO_CREDITO: "Cartão Crédito",
     FormaPagamento.CARTAO_DEBITO: "Cartão Débito",
     FormaPagamento.BOLETO: "Boleto",
+    FormaPagamento.TRANSFERENCIA: "Transferência",
+    FormaPagamento.CHEQUE: "Cheque",
+    FormaPagamento.OUTRO: "Outro",
 }
+
+# Opcoes exibidas nos seletores de forma de pagamento do pedido, na ordem em que
+# aparecem na tela (o dicionario acima tambem alimenta os impressos).
+OPCOES_FORMA_PAGAMENTO = [
+    (FormaPagamento.AVISTA.value, FORMAS_PAGAMENTO[FormaPagamento.AVISTA]),
+    (FormaPagamento.APRAZO.value, FORMAS_PAGAMENTO[FormaPagamento.APRAZO]),
+    (FormaPagamento.DINHEIRO.value, FORMAS_PAGAMENTO[FormaPagamento.DINHEIRO]),
+    (FormaPagamento.PIX.value, FORMAS_PAGAMENTO[FormaPagamento.PIX]),
+    (FormaPagamento.CARTAO_CREDITO.value, FORMAS_PAGAMENTO[FormaPagamento.CARTAO_CREDITO]),
+    (FormaPagamento.CARTAO_DEBITO.value, FORMAS_PAGAMENTO[FormaPagamento.CARTAO_DEBITO]),
+    (FormaPagamento.BOLETO.value, FORMAS_PAGAMENTO[FormaPagamento.BOLETO]),
+    (FormaPagamento.TRANSFERENCIA.value, FORMAS_PAGAMENTO[FormaPagamento.TRANSFERENCIA]),
+    (FormaPagamento.CHEQUE.value, FORMAS_PAGAMENTO[FormaPagamento.CHEQUE]),
+    (FormaPagamento.OUTRO.value, FORMAS_PAGAMENTO[FormaPagamento.OUTRO]),
+]
+
+
+def _normalizar_forma_pagamento(valor, padrao=FormaPagamento.AVISTA):
+    """Converte o texto do formulario no membro do enum FormaPagamento.
+
+    Aceita as grafias antigas da tela ("prazo", "a vista") e ignora valores
+    desconhecidos, devolvendo `padrao` para nao quebrar o salvamento.
+    """
+    valor = (valor or "").strip().lower()
+    aliases = {
+        "prazo": "aprazo", "a_prazo": "aprazo", "a prazo": "aprazo",
+        "vista": "avista", "a_vista": "avista", "a vista": "avista",
+        "pix": "pix",
+    }
+    valor = aliases.get(valor, valor)
+    try:
+        return FormaPagamento(valor)
+    except ValueError:
+        return padrao
+
+
+def _inteiro_form(valor, padrao, minimo=1, maximo=365):
+    """Inteiro seguro para campos de formulario (parcelas/intervalo)."""
+    try:
+        numero = int(valor)
+    except (TypeError, ValueError):
+        return padrao
+    return max(minimo, min(maximo, numero))
+
+
+def _data_form(valor):
+    """date de um campo <input type=date>, ou None se vazio/invalido."""
+    if not valor:
+        return None
+    try:
+        return date.fromisoformat(valor)
+    except (TypeError, ValueError):
+        return None
 
 
 def _proximo_numero_pedido(db) -> str:
@@ -258,7 +316,7 @@ def novo_pedido(request: Request, db: Session = Depends(get_db)):
     proximo_numero = _proximo_numero_pedido(db)
     return request.app.state.templates.TemplateResponse(
         "pedidos/form.html",
-        {"request": request, "clientes": clientes, "pedido": None, "date": date, "hoje": hoje, "proximo_numero": proximo_numero, "itens_json": itens_json, "itens_disponiveis": itens_disponiveis, "clientes_json": clientes_json}
+        {"request": request, "clientes": clientes, "pedido": None, "date": date, "hoje": hoje, "proximo_numero": proximo_numero, "itens_json": itens_json, "itens_disponiveis": itens_disponiveis, "clientes_json": clientes_json, "FORMAS_PAGAMENTO": FORMAS_PAGAMENTO, "OPCOES_FORMA_PAGAMENTO": OPCOES_FORMA_PAGAMENTO}
     )
 
 
@@ -270,6 +328,9 @@ def salvar_pedido(
     data: str = Form(""),
     observacao: str = Form(""),
     forma_pagamento: str = Form("avista"),
+    num_parcelas: str = Form("1"),
+    intervalo_dias: str = Form("30"),
+    primeiro_vencimento: str = Form(""),
     itens: str = Form("[]"),
     pedido_id: str = Form(""),
     desconto_percentual: str = Form("0"),
@@ -280,6 +341,11 @@ def salvar_pedido(
     if not cliente_id_int:
         return RedirectResponse(url="/pedidos/", status_code=303)
     pedido_id_int = int(pedido_id) if pedido_id else None
+
+    forma = _normalizar_forma_pagamento(forma_pagamento)
+    parcelas = _inteiro_form(num_parcelas, 1, minimo=1, maximo=60)
+    intervalo = _inteiro_form(intervalo_dias, 30, minimo=1, maximo=365)
+    vencimento = _data_form(primeiro_vencimento)
 
     def _decimal(v):
         try:
@@ -311,10 +377,14 @@ def salvar_pedido(
         if data:
             pedido.data = date.fromisoformat(data)
         pedido.observacao = observacao
-        if forma_pagamento == "prazo":
-            pedido.forma_pagamento = FormaPagamento.APRAZO
-        else:
-            pedido.forma_pagamento = FormaPagamento.AVISTA
+        # Gravamos a forma/condicao ja na criacao/edicao do orcamento. Antes so
+        # existiam "a vista" e "a prazo" (qualquer outra opcao virava a vista),
+        # o que impedia registrar PIX/dinheiro/cartao sem passar pelo faturamento.
+        pedido.forma_pagamento = forma
+        pedido.num_parcelas = parcelas
+        pedido.intervalo_dias = intervalo
+        if vencimento:
+            pedido.primeiro_vencimento = vencimento
         # Limpar itens antigos
         db.query(PedidoVendaItem).filter(PedidoVendaItem.pedido_id == pedido_id).delete()
     else:
@@ -326,7 +396,10 @@ def salvar_pedido(
             numero=numero,
             data=date.fromisoformat(data) if data else date.today(),
             observacao=observacao,
-            forma_pagamento=FormaPagamento.AVISTA if forma_pagamento != "prazo" else FormaPagamento.APRAZO,
+            forma_pagamento=forma,
+            num_parcelas=parcelas,
+            intervalo_dias=intervalo,
+            primeiro_vencimento=vencimento,
         )
         db.add(pedido)
     try:
@@ -425,7 +498,7 @@ def detalhe_pedido(request: Request, pedido_id: int, db: Session = Depends(get_d
     produtos = db.query(Produto).order_by(Produto.nome).all()
     return request.app.state.templates.TemplateResponse(
         "pedidos/detalhe.html",
-        {"request": request, "pedido": pedido, "produtos": produtos, "STATUS_LABELS": STATUS_PEDIDO_LABELS, "FORMAS_PAGAMENTO": FORMAS_PAGAMENTO, "pedido_agrupado": pedido.pedido_agrupado}
+        {"request": request, "pedido": pedido, "produtos": produtos, "STATUS_LABELS": STATUS_PEDIDO_LABELS, "FORMAS_PAGAMENTO": FORMAS_PAGAMENTO, "OPCOES_FORMA_PAGAMENTO": OPCOES_FORMA_PAGAMENTO, "pedido_agrupado": pedido.pedido_agrupado}
     )
 
 
@@ -608,7 +681,7 @@ def editar_pedido(request: Request, pedido_id: int, db: Session = Depends(get_db
         return RedirectResponse(url=f"/pedidos/{pedido_id}", status_code=303)
     return request.app.state.templates.TemplateResponse(
         "pedidos/form.html",
-        {"request": request, "pedido": pedido, "clientes": clientes, "itens_json": itens_json, "itens_disponiveis": itens_disponiveis, "date": date, "hoje": hoje, "clientes_json": clientes_json}
+        {"request": request, "pedido": pedido, "clientes": clientes, "itens_json": itens_json, "itens_disponiveis": itens_disponiveis, "date": date, "hoje": hoje, "clientes_json": clientes_json, "FORMAS_PAGAMENTO": FORMAS_PAGAMENTO, "OPCOES_FORMA_PAGAMENTO": OPCOES_FORMA_PAGAMENTO}
     )
 
 
@@ -639,10 +712,9 @@ def finalizar_pedido(
         pedido.status = StatusPedido.FATURADO
         pedido.tipo_pedido = tipo_pedido
         if forma_pagamento:
-            try:
-                pedido.forma_pagamento = FormaPagamento(forma_pagamento)
-            except:
-                pass
+            pedido.forma_pagamento = _normalizar_forma_pagamento(
+                forma_pagamento, padrao=pedido.forma_pagamento
+            )
         pedido.gerar_boleto = gerar_boleto
         pedido.gerar_cobranca = gerar_cobranca
         pedido.terminos_boleto = terminos_boleto
@@ -671,7 +743,11 @@ def finalizar_pedido(
         #  - A vista (sem recibo): nao gera conta a receber (valor recebido).
         contas_geradas = []
         contas_existentes = []
-        _forma = forma_pagamento or "NFSe"
+        _forma = forma_pagamento or (
+            pedido.forma_pagamento.value
+            if isinstance(pedido.forma_pagamento, FormaPagamento)
+            else pedido.forma_pagamento
+        ) or "NFSe"
         from services.parcelamento import (
             gerar_contas_receber, contas_receber_existentes_para,
             numero_documento_para_cobranca, eh_pagamento_a_vista, quitar_avista,

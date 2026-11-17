@@ -107,6 +107,31 @@ subtotal é a soma dos itens-pai e `total` é o **líquido**
   é a soma dos descontos dos pedidos de origem (ver §6 e
   `DOCUMENTACAO_NFE.md` §10.2).
 
+### 2.2. Pagamento já na criação (forma + condição)
+
+A tela `templates/pedidos/form.html` (novo e editar) tem o bloco **Pagamento**,
+abaixo da observação:
+
+- **Forma de Pagamento** (`forma_pagamento`): À Vista, À Prazo, Dinheiro, **PIX**,
+  Cartão Crédito, Cartão Débito, Boleto, Transferência, Cheque e Outro. As opções
+  vêm de `OPCOES_FORMA_PAGAMENTO` (`routers/pedidos.py`) para ficarem idênticas
+  no orçamento e no `Finalizar Pedido` (`detalhe.html`).
+- **Condição de Pagamento** (`#condicaoPagamento`): carrega as condições ativas
+  de `/condicoes-pagamento/ativas/json` (script no `base.html`) e preenche
+  parcelas, primeiro vencimento e intervalo. Esta condição não é gravada como
+  FK; o que fica salvo são os três campos resultantes.
+- **Parcelas / 1º Vencimento / Intervalo (dias)**: gravados em
+  `pedido.num_parcelas`, `pedido.primeiro_vencimento` e `pedido.intervalo_dias`
+  em `salvar_pedido` e reaproveitados no faturamento (contas a receber, boletos
+  e grupo `<cobr>/<dup>` da nota).
+- `FormaPagamento` (`models.py`) passou a ter `PIX`, `DINHEIRO`,
+  `TRANSFERENCIA`, `CHEQUE` e `OUTRO`. São colunas `String` em
+  `pedidos_venda`/`contas_*`, portanto **não há migration**. PIX/dinheiro/cartão
+  constam em `_FORMAS_A_VISTA` (`services/parcelamento.py`): ao finalizar com
+  "Gerar Cobrança", a conta nasce já quitada; o tPag da NF-e já mapeia
+  `pix → 17` (`services/nfe_notaas.py`).
+- Regressão coberta por `tests/test_pedido_pagamento.py`.
+
 ---
 
 ## 3. Pré-venda e Consolidação (ATENÇÃO: dois mecanismos distintos)
