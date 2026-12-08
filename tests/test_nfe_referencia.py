@@ -290,6 +290,10 @@ async def test_formulario_da_os_mostra_campo_de_referencia(
     assert resp.status_code == 200
     assert 'id="nfeRefInput"' in resp.text
     assert 'name="nfe_referenciada"' in resp.text
+    # Filtros do seletor (número/fornecedor/chave e período).
+    assert 'id="nfeRefBusca"' in resp.text
+    assert 'id="nfeRefDataInicio"' in resp.text
+    assert 'id="nfeRefDataFim"' in resp.text
 
 
 @pytest.mark.asyncio
@@ -310,3 +314,72 @@ async def test_opcoes_lista_nfe_recebida_da_empresa(
     assert resp.status_code == 200
     opcoes = resp.json()["opcoes"]
     assert any(o["chave"] == CHAVE and o["numero"] == "4475" for o in opcoes)
+
+
+def _criar_recebida(db_session: Session, chave: str, numero: str, emitente: str,
+                    dh_emi: str, emitente_cnpj: str = "01961119000193"):
+    nota = NFeDistribuida(
+        chave_acesso=chave, numero=numero, emitente_nome=emitente,
+        emitente_cnpj=emitente_cnpj, destinatario_cnpj="12345678000195",
+        dh_emi=dh_emi,
+    )
+    db_session.add(nota)
+    db_session.commit()
+    return nota
+
+
+def _chave(base: str) -> str:
+    assert len(base) <= 44
+    return base.ljust(44, "0")
+
+
+@pytest.mark.asyncio
+async def test_opcoes_filtra_por_numero_fornecedor_e_chave(
+    authenticated_client: AsyncClient, db_session: Session, test_empresa
+):
+    chave_a = _chave("35240112345678000195550010000010011000010011")
+    chave_b = _chave("35240198765432000195550010000020021000020021")
+    _criar_recebida(db_session, chave_a, "1001", "Peças Alpha",
+                    "2026-01-10T10:00:00-04:00")
+    _criar_recebida(db_session, chave_b, "2002", "Distribuidora Beta",
+                    "2026-02-15T10:00:00-04:00")
+
+    async def buscar(**params):
+        resp = await authenticated_client.get("/nfe/recebidas/opcoes", params=params)
+        assert resp.status_code == 200
+        return resp.json()["opcoes"]
+
+    por_numero = await buscar(q="1001")
+    assert [o["chave"] for o in por_numero] == [chave_a]
+
+    por_fornecedor = await buscar(q="Beta")
+    assert [o["chave"] for o in por_fornecedor] == [chave_b]
+
+    por_chave = await buscar(q=chave_a[-12:])
+    assert [o["chave"] for o in por_chave] == [chave_a]
+
+
+@pytest.mark.asyncio
+async def test_opcoes_filtra_por_periodo_e_limite(
+    authenticated_client: AsyncClient, db_session: Session, test_empresa
+):
+    chave_jan = _chave("35240112345678000195550010000030031000030031")
+    chave_fev = _chave("35240112345678000195550010000040041000040041")
+    _criar_recebida(db_session, chave_jan, "3003", "Fornecedor Janeiro",
+                    "2026-01-20T10:00:00-04:00")
+    _criar_recebida(db_session, chave_fev, "4004", "Fornecedor Fevereiro",
+                    "2026-02-20T10:00:00-04:00")
+
+    async def buscar(**params):
+        resp = await authenticated_client.get("/nfe/recebidas/opcoes", params=params)
+        assert resp.status_code == 200
+        return resp.json()["opcoes"]
+
+    janeiro = await buscar(data_inicio="2026-01-01", data_fim="2026-01-31")
+    assert [o["chave"] for o in janeiro] == [chave_jan]
+
+    fevereiro = await buscar(data_inicio="2026-02-01")
+    assert [o["chave"] for o in fevereiro] == [chave_fev]
+
+    limitado = await buscar(limite=1)
+    assert len(limitado) == 1

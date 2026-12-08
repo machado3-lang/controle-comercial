@@ -2,14 +2,17 @@
  *
  * Preenche a chave de 44 posições no cabeçalho da nota (<NFref><refNFe>).
  * O campo é sempre opcional: vazio mantém o payload exatamente como era.
- * O seletor lista as NF-e recebidas (NFeDistribuida) e apenas copia a chave
- * para o campo — a digitação manual continua funcionando quando a nota não
- * está na distribuição DF-e.
+ * O seletor lista as NF-e recebidas (NFeDistribuida) com filtros por número,
+ * fornecedor/emitente, chave e período; a digitação manual continua
+ * funcionando quando a nota não está na distribuição DF-e.
  */
 (function () {
   'use strict';
 
   var CHAVE_TAMANHO = 44;
+  var LIMITE_OPCOES = 100;
+  var seqBusca = 0;
+  var timerBusca = null;
 
   function normalizar(valor) {
     return String(valor || '')
@@ -18,20 +21,28 @@
       .slice(0, CHAVE_TAMANHO);
   }
 
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
   function getBox() {
-    return document.getElementById('nfeReferenciaBox');
+    return byId('nfeReferenciaBox');
   }
 
   function getInput() {
-    return document.getElementById('nfeRefInput');
-  }
-
-  function getAviso() {
-    return document.getElementById('nfeRefAviso');
+    return byId('nfeRefInput');
   }
 
   function getStatus() {
-    return document.getElementById('nfeRefStatus');
+    return byId('nfeRefStatus');
+  }
+
+  function getResultado() {
+    return byId('nfeRefResultado');
+  }
+
+  function getAviso() {
+    return byId('nfeRefAviso');
   }
 
   function mostrarAviso(texto, cor) {
@@ -51,14 +62,14 @@
   function cfopAtual() {
     var box = getBox();
     if (box && box.dataset.cfop) return String(box.dataset.cfop);
-    var inputCfop = document.getElementById('inputCfop');
+    var inputCfop = byId('inputCfop');
     return inputCfop ? inputCfop.value : '';
   }
 
   function finalidadeAtual() {
     var box = getBox();
     if (box && box.dataset.finalidade) return String(box.dataset.finalidade);
-    var sel = document.getElementById('inputFinalidade');
+    var sel = byId('inputFinalidade');
     return sel ? sel.value : 'normal';
   }
 
@@ -107,24 +118,60 @@
     mostrarAviso('', '');
   }
 
+  function preencherResultado(quantidade) {
+    var resultado = getResultado();
+    if (!resultado) return;
+    if (!quantidade) {
+      resultado.textContent = 'Nenhuma nota encontrada com esses filtros.';
+      resultado.className = 'text-xs text-amber-300';
+      return;
+    }
+    var texto = quantidade + (quantidade === 1 ? ' nota encontrada' : ' notas encontradas');
+    if (quantidade >= LIMITE_OPCOES) {
+      texto += ' — refine a busca para ver as demais';
+    }
+    resultado.textContent = texto;
+    resultado.className = 'text-xs text-slate-500';
+  }
+
   async function carregarOpcoes() {
-    var select = document.getElementById('nfeRefSelect');
-    if (!select || select.dataset.carregado === '1') return;
-    select.dataset.carregado = '1';
-    var textoOriginal = select.options.length ? select.options[0].textContent : 'Carregando NF-e recebidas...';
+    var select = byId('nfeRefSelect');
+    if (!select) return;
+
+    var busca = byId('nfeRefBusca');
+    var inicio = byId('nfeRefDataInicio');
+    var fim = byId('nfeRefDataFim');
+
+    var params = new URLSearchParams();
+    if (busca && busca.value.trim()) params.set('q', busca.value.trim());
+    if (inicio && inicio.value) params.set('data_inicio', inicio.value);
+    if (fim && fim.value) params.set('data_fim', fim.value);
+    params.set('limite', String(LIMITE_OPCOES));
+
+    var atual = ++seqBusca;
+    var resultado = getResultado();
+    if (resultado) {
+      resultado.textContent = 'Buscando NF-e recebidas...';
+      resultado.className = 'text-xs text-slate-500';
+    }
 
     try {
-      var resp = await fetch('/nfe/recebidas/opcoes', { credentials: 'same-origin' });
+      var resp = await fetch('/nfe/recebidas/opcoes?' + params.toString(), {
+        credentials: 'same-origin'
+      });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       var dados = await resp.json();
+      if (atual !== seqBusca) return; // chegou resposta antiga: ignora
+
       var opcoes = dados.opcoes || [];
+      var chaveAtual = normalizar(getInput() ? getInput().value : '');
 
       select.innerHTML = '';
       var vazia = document.createElement('option');
       vazia.value = '';
       vazia.textContent = opcoes.length
-        ? 'Selecionar NF-e recebida (opcional)...'
-        : 'Nenhuma NF-e recebida encontrada — digite a chave';
+        ? 'Selecionar NF-e recebida...'
+        : 'Nenhuma NF-e encontrada — digite a chave';
       select.appendChild(vazia);
 
       opcoes.forEach(function (o) {
@@ -137,16 +184,27 @@
         opt.textContent = partes.join(' - ') || o.chave;
         select.appendChild(opt);
       });
+
+      if (chaveAtual) select.value = chaveAtual;
+      preencherResultado(opcoes.length);
     } catch (e) {
+      if (atual !== seqBusca) return;
       select.innerHTML = '';
       var falha = document.createElement('option');
       falha.value = '';
       falha.textContent = 'Não foi possível carregar as NF-e recebidas';
       select.appendChild(falha);
       select.title = 'Falha ao buscar NF-e recebidas: ' + (e && e.message ? e.message : e);
+      if (resultado) {
+        resultado.textContent = 'Erro ao buscar NF-e recebidas.';
+        resultado.className = 'text-xs text-rose-300';
+      }
     }
-    select.dataset.carregado = '1';
-    select.title = textoOriginal;
+  }
+
+  function agendarBusca() {
+    if (timerBusca) clearTimeout(timerBusca);
+    timerBusca = setTimeout(carregarOpcoes, 350);
   }
 
   function iniciar() {
@@ -157,22 +215,41 @@
     input.addEventListener('input', atualizarEstado);
     input.addEventListener('blur', atualizarEstado);
 
-    var select = document.getElementById('nfeRefSelect');
+    var select = byId('nfeRefSelect');
     if (select) {
       select.addEventListener('change', function () {
         if (!select.value) return;
         input.value = normalizar(select.value);
         atualizarEstado();
       });
-      carregarOpcoes();
     }
 
-    var cfopInput = document.getElementById('inputCfop');
+    var busca = byId('nfeRefBusca');
+    if (busca) busca.addEventListener('input', agendarBusca);
+
+    var inicio = byId('nfeRefDataInicio');
+    if (inicio) inicio.addEventListener('change', carregarOpcoes);
+
+    var fim = byId('nfeRefDataFim');
+    if (fim) fim.addEventListener('change', carregarOpcoes);
+
+    var limpar = byId('nfeRefLimparFiltros');
+    if (limpar) {
+      limpar.addEventListener('click', function () {
+        if (busca) busca.value = '';
+        if (inicio) inicio.value = '';
+        if (fim) fim.value = '';
+        carregarOpcoes();
+      });
+    }
+
+    var cfopInput = byId('inputCfop');
     if (cfopInput) cfopInput.addEventListener('input', atualizarEstado);
-    var finalidadeSelect = document.getElementById('inputFinalidade');
+    var finalidadeSelect = byId('inputFinalidade');
     if (finalidadeSelect) finalidadeSelect.addEventListener('change', atualizarEstado);
 
     atualizarEstado();
+    carregarOpcoes();
   }
 
   if (document.readyState === 'loading') {

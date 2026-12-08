@@ -174,17 +174,8 @@
 
                     <div class="mb-4 p-3 bg-slate-900/40 border border-slate-800/60 rounded-xl" id="nfeReferenciaBox"
                          data-finalidade="{{ saved_finalidade or 'normal' }}">
-                        <label class="block text-xs font-medium text-cyan-400 mb-1">NF-e de remessa referenciada (opcional)</label>{{ ajuda('nfe.nfe_referenciada') }}
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <input type="text" name="nfe_referenciada" id="nfeRefInput" maxlength="44" autocomplete="off"
-                                   class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 font-mono uppercase focus:border-cyan-500/50"
-                                   placeholder="Chave de 44 caracteres" value="{{ saved_nfe_referenciada or '' }}">
-                            <select id="nfeRefSelect" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100">
-                                <option value="">Carregando NF-e recebidas...</option>
-                            </select>
-                        </div>
-                        <p id="nfeRefStatus" class="text-xs text-slate-500 mt-1">Nenhuma NF-e referenciada.</p>
-                        <div id="nfeRefAviso" class="hidden mt-2 p-2.5 bg-amber-950/30 border border-amber-800/50 rounded-xl text-xs"></div>
+                        {% set valor_ref = saved_nfe_referenciada or '' %}
+                        {% include "nfe/_referencia_nfe_campos.html" %}
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-3 pt-3 border-t border-slate-800/60" id="cobrancaFields">

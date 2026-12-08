@@ -9,7 +9,7 @@ from datetime import datetime, date
 from fastapi import APIRouter, Depends, Request, Form, Query, HTTPException, UploadFile, File
 from fastapi.responses import RedirectResponse, Response, JSONResponse
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import desc, String, or_
+from sqlalchemy import desc, String, or_, func
 
 from database import get_db
 from models import (Cliente, Empresa, PedidoVenda, PedidoVendaItem,
@@ -478,6 +478,7 @@ def listar_nfe_recebidas(
 @router.get("/recebidas/opcoes")
 def opcoes_nfe_recebida_referencia(
     request: Request, db: Session = Depends(get_db),
+    q: str = Query(""), data_inicio: str = Query(""), data_fim: str = Query(""),
     limite: int = Query(100, ge=1, le=300),
 ):
     """Lista NF-e recebidas para o seletor da chave referenciada.
@@ -486,12 +487,39 @@ def opcoes_nfe_recebida_referencia(
     notas em que a empresa aparece como destinataria (remessa recebida),
     excluindo as emitidas pela propria empresa. A chave manual continua
     disponivel para os casos em que a nota nao esta na distribuicao DF-e.
+
+    Filtros opcionais (para o historico crescer sem virar uma lista enorme):
+    `q` busca por numero, emitente/fornecedor, CNPJ ou chave; `data_inicio` e
+    `data_fim` limitam pela data de emissao (AAAA-MM-DD).
     """
     from models import NFeDistribuida
     empresa = db.query(Empresa).first()
     cnpj_empresa = _limpar_doc(getattr(empresa, "cnpj", None)) if empresa else None
 
-    notas = db.query(NFeDistribuida).order_by(
+    consulta = db.query(NFeDistribuida)
+    termo = (q or "").strip()
+    if termo:
+        padrao = f"%{termo}%"
+        termo_chave = "".join(ch for ch in termo.upper() if ch.isalnum())
+        consulta = consulta.filter(or_(
+            NFeDistribuida.numero.ilike(padrao),
+            NFeDistribuida.emitente_nome.ilike(padrao),
+            NFeDistribuida.emitente_cnpj.ilike(padrao),
+            NFeDistribuida.chave_acesso.ilike(f"%{termo_chave}%"),
+        ))
+
+    # dh_emi e armazenado como texto ISO (ex.: 2026-01-10T10:00:00-04:00).
+    # Comparar apenas os 10 primeiros caracteres evita depender do fuso/hora.
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_inicio or ""):
+        consulta = consulta.filter(
+            func.substr(NFeDistribuida.dh_emi, 1, 10) >= data_inicio
+        )
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_fim or ""):
+        consulta = consulta.filter(
+            func.substr(NFeDistribuida.dh_emi, 1, 10) <= data_fim
+        )
+
+    notas = consulta.order_by(
         NFeDistribuida.dh_emi.desc(), NFeDistribuida.id.desc()
     ).limit(500).all()
 

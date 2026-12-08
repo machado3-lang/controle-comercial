@@ -118,6 +118,11 @@ Quando `NFe.nfe_referenciada` está preenchida, o payload recebe:
 - Na UI: campo manual + seletor das NF-e recebidas (`/nfe/recebidas/opcoes`)
   nos formulários de OS, avulsa e na prévia. A referência também aparece no
   detalhe da nota.
+- O seletor aceita filtros (para o histórico não virar uma lista única):
+  `q` pesquisa por número, emitente/fornecedor, CNPJ ou chave; `data_inicio` e
+  `data_fim` (AAAA-MM-DD) limitam pela emissão; `limite` (1–300, padrão 100)
+  controla o tamanho da resposta. Os filtros também podem ser usados direto na
+  API.
 
 #### Cobrança / duplicatas (`<cobr>` do XML)
 O contrato da NotaAs é **exatamente** este (nomes divergentes são ignorados em

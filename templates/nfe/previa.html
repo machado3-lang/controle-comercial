@@ -168,17 +168,8 @@
               id="nfeReferenciaBox" data-finalidade="{{ nfe.finalidade or 'normal' }}" data-cfop="{{ nfe.cfop or '' }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <p class="text-xs text-slate-400">Chave de 44 posições que sai no grupo <span class="font-mono">NFref</span> da nota. Use no retorno de mercadoria recebida para conserto (CFOP 5916/6916).</p>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <input type="text" name="nfe_referenciada" id="nfeRefInput" maxlength="44" autocomplete="off"
-                   value="{{ nfe.nfe_referenciada or '' }}"
-                   class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 font-mono uppercase focus:border-cyan-500/50"
-                   placeholder="Chave de 44 caracteres">
-            <select id="nfeRefSelect" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100">
-              <option value="">Carregando NF-e recebidas...</option>
-            </select>
-          </div>
-          <p id="nfeRefStatus" class="text-xs text-slate-500">Nenhuma NF-e referenciada.</p>
-          <div id="nfeRefAviso" class="hidden p-2.5 bg-amber-950/30 border border-amber-800/50 rounded-xl text-xs"></div>
+          {% set valor_ref = nfe.nfe_referenciada or '' %}
+          {% include "nfe/_referencia_nfe_campos.html" %}
           <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-500 text-slate-900 text-sm font-semibold">Salvar referência</button>
         </form>
         {% else %}
