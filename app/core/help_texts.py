@@ -335,6 +335,13 @@ TEXTOS_AJUDA = {
         "complementares. É marcado sozinho quando o CFOP não é venda (remessa, "
         "consignação, devolução) e pode ser alterado antes de transmitir."
     ),
+    "nfe.nfe_referenciada": (
+        "Chave de 44 posições da NF-e de remessa que esta nota referencia no "
+        "cabeçalho (grupo NFref). Use no retorno de mercadoria recebida para "
+        "conserto (CFOP 5916/6916) e em operações normais que vinculam outra "
+        "NF-e. Deixe em branco quando não houver referência. Em devolução a "
+        "referência é exigida por item, em outro fluxo."
+    ),
     "nfe.condicao_pagamento": (
         "Preenche número de parcelas, primeiro vencimento e intervalo a partir de uma "
         "condição cadastrada. Depois disso os campos continuam editáveis; \"Manual\" "

@@ -162,6 +162,31 @@
         {% endif %}
       </div>
       <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-5">
+        <h5 class="text-xs font-semibold text-cyan-400 uppercase tracking-wider mb-3"><i data-lucide="link" class="w-4 h-4 inline me-1"></i> NF-e de remessa referenciada</h5>
+        {% if nfe.status in ('rascunho', 'error') %}
+        <form method="post" action="/nfe/{{ nfe.id }}/referencia" class="space-y-3"
+              id="nfeReferenciaBox" data-finalidade="{{ nfe.finalidade or 'normal' }}" data-cfop="{{ nfe.cfop or '' }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <p class="text-xs text-slate-400">Chave de 44 posições que sai no grupo <span class="font-mono">NFref</span> da nota. Use no retorno de mercadoria recebida para conserto (CFOP 5916/6916).</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input type="text" name="nfe_referenciada" id="nfeRefInput" maxlength="44" autocomplete="off"
+                   value="{{ nfe.nfe_referenciada or '' }}"
+                   class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 font-mono uppercase focus:border-cyan-500/50"
+                   placeholder="Chave de 44 caracteres">
+            <select id="nfeRefSelect" class="w-full px-3 py-2 bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100">
+              <option value="">Carregando NF-e recebidas...</option>
+            </select>
+          </div>
+          <p id="nfeRefStatus" class="text-xs text-slate-500">Nenhuma NF-e referenciada.</p>
+          <div id="nfeRefAviso" class="hidden p-2.5 bg-amber-950/30 border border-amber-800/50 rounded-xl text-xs"></div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-500 text-slate-900 text-sm font-semibold">Salvar referência</button>
+        </form>
+        {% else %}
+        <p class="text-sm text-slate-100 font-mono break-all">{{ nfe.nfe_referenciada or 'Nenhuma NF-e de remessa referenciada.' }}</p>
+        <p class="text-xs text-slate-500 mt-2">A nota já foi enviada; a referência não pode mais ser alterada.</p>
+        {% endif %}
+      </div>
+      <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-5">
         <h5 class="text-xs font-semibold text-cyan-400 uppercase tracking-wider mb-3"><i data-lucide="credit-card" class="w-4 h-4 inline me-1"></i> Pagamento</h5>
         <div class="text-sm text-slate-100 mb-3">{{ forma_pagamento_label }}</div>
         {% if not cobranca and not nfe.consolidacao_id and nfe.status not in ('rascunho', 'pendente', 'queued', 'error') %}
@@ -239,4 +264,5 @@ function confirmTransmitir(nfeId, numero) {
     new bootstrap.Modal(document.getElementById('modalConfirmTransmitir')).show();
 }
 </script>
+<script src="/static/js/nfe_referencia.js?v=1"></script>
 {% endblock %}

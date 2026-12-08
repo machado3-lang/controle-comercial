@@ -1,4 +1,5 @@
 import json
+import re
 import time
 import httpx
 from typing import Optional
@@ -155,6 +156,7 @@ def montar_payload_nfe(
     transportadora: dict = None,
     crt: int = None,
     suprimir_ibpt: bool = False,
+    nfe_referenciada: str = None,
 ) -> dict:
     cfop = cfop or empresa.cfop_padrao or "5102"
     destino_operacao = 1
@@ -241,6 +243,15 @@ def montar_payload_nfe(
             {"tipoPagamento": tipo_pagamento, "valor": 0}
         ],
     }
+
+    # Referencia a NF-e de remessa recebida (retorno de conserto, CFOP x.916):
+    # o grupo <NFref><refNFe> fica no cabecalho <ide>, que a NotaAS monta a
+    # partir de `nfesReferenciadas` (alias `refNFe`). So vale para finalidade
+    # normal/complementar/ajuste; em devolucao (4) a NT 2025.002 exige
+    # <DFeReferenciado> por item e o campo de cabecalho e ignorado.
+    chave_ref = normalizar_chave_nfe(nfe_referenciada)
+    if chave_ref and finalidade_map.get(finalidade, 1) != 4:
+        payload["nfesReferenciadas"] = [chave_ref]
 
     for i, item in enumerate(itens):
         descricao = item.get("descricao", "")
@@ -424,6 +435,27 @@ def montar_payload_nfe(
         payload["infCpl"] = " | ".join(inf_cpl_partes)
 
     return payload
+
+
+def normalizar_chave_nfe(valor) -> Optional[str]:
+    """Normaliza e valida a chave da NF-e referenciada (44 posicoes).
+
+    Aceita letras e numeros porque a NT Conjunta 2025.001 admite CNPJ
+    alfanumerico nas posicoes 7 a 20; chaves antigas continuam so com digitos.
+    Espacos e separadores usuais (ponto, barra, hifen) sao removidos.
+    Vazio/None devolve None; formato invalido levanta ValueError, pois a SEFAZ
+    rejeitaria a nota (e o numero seria consumido sem necessidade).
+    """
+    if valor is None:
+        return None
+    chave = re.sub(r"[\s.\-/]", "", str(valor)).upper()
+    if not chave:
+        return None
+    if len(chave) != 44 or re.fullmatch(r"[A-Z0-9]{44}", chave) is None:
+        raise ValueError(
+            "A chave da NF-e referenciada deve ter 44 caracteres alfanumericos."
+        )
+    return chave
 
 
 def _to_int(val):

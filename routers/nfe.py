@@ -21,7 +21,7 @@ from services.nfe_notaas import (
     emitir_nfe, consultar_status, baixar_pdf, baixar_xml,
     cancelar_nfe, montar_payload_nfe, explodir_itens,
     explodir_itens_consolidacao, consultar_municipios,
-    carta_correcao_nfe, _limpar_doc, cfop_nao_venda
+    carta_correcao_nfe, _limpar_doc, cfop_nao_venda, normalizar_chave_nfe
 )
 from services.numeracao import (
     proximo_numero_nfe, reconciliar_numero_nfe, reverter_numero_nfe,
@@ -55,6 +55,23 @@ def _resolver_suprimir_ibpt(valor, cfop, empresa) -> bool:
     cfop_str = cfop if isinstance(cfop, str) else None
     cfop_padrao = getattr(empresa, "cfop_padrao", None)
     return cfop_nao_venda(cfop_str or cfop_padrao or "5102")
+
+
+def _resolver_nfe_referenciada(valor):
+    """Normaliza a chave da NF-e referenciada.
+
+    Devolve (chave, erro). Erro e uma mensagem pronta para a tela; a chave fica
+    None quando o campo vem vazio. Nao bloqueia notas sem referencia.
+
+    Em chamadas diretas (testes/uso interno) o default de `Form("")` pode
+    chegar como objeto Form; nesse caso equivale a campo vazio.
+    """
+    if not isinstance(valor, str):
+        return None, None
+    try:
+        return normalizar_chave_nfe(valor), None
+    except ValueError as e:
+        return None, str(e)
 
 
 def _proximo_numero(empresa: Empresa, db: Session) -> int:
@@ -456,6 +473,54 @@ def listar_nfe_recebidas(
          "messages": _get_messages(request), "empresa": empresa,
          "STATUS_LABELS": STATUS_LABELS}
     )
+
+
+@router.get("/recebidas/opcoes")
+def opcoes_nfe_recebida_referencia(
+    request: Request, db: Session = Depends(get_db),
+    limite: int = Query(100, ge=1, le=300),
+):
+    """Lista NF-e recebidas para o seletor da chave referenciada.
+
+    Usado pelos formularios de emissao (OS/avulsa) e pela previa. Retorna as
+    notas em que a empresa aparece como destinataria (remessa recebida),
+    excluindo as emitidas pela propria empresa. A chave manual continua
+    disponivel para os casos em que a nota nao esta na distribuicao DF-e.
+    """
+    from models import NFeDistribuida
+    empresa = db.query(Empresa).first()
+    cnpj_empresa = _limpar_doc(getattr(empresa, "cnpj", None)) if empresa else None
+
+    notas = db.query(NFeDistribuida).order_by(
+        NFeDistribuida.dh_emi.desc(), NFeDistribuida.id.desc()
+    ).limit(500).all()
+
+    opcoes = []
+    for n in notas:
+        emit = _limpar_doc(n.emitente_cnpj)
+        dest = _limpar_doc(n.destinatario_cnpj)
+        if cnpj_empresa:
+            if emit and emit == cnpj_empresa:
+                continue
+            if dest and dest != cnpj_empresa:
+                continue
+        try:
+            chave = normalizar_chave_nfe(n.chave_acesso)
+        except ValueError:
+            continue
+        if not chave:
+            continue
+        opcoes.append({
+            "chave": chave,
+            "numero": str(n.numero or ""),
+            "emitente": n.emitente_nome or "",
+            "data": (n.dh_emi or "")[:10],
+            "valor": float(n.valor or 0),
+        })
+        if len(opcoes) >= limite:
+            break
+
+    return JSONResponse({"opcoes": opcoes})
 
 
 @router.post("/recebidas/importar-xml")
@@ -968,6 +1033,7 @@ def emitir_os_submit(
     cfop: str = Form(None),
     incluir_observacao: str = Form(""),
     suprimir_ibpt: Optional[bool] = Form(None),
+    nfe_referenciada: str = Form(""),
 ):
     empresa = db.query(Empresa).first()
     if not empresa or not empresa.notaas_api_key:
@@ -996,6 +1062,11 @@ def emitir_os_submit(
         request.session["error"] = f"Cliente '{cliente.nome}' não possui Inscrição Estadual e não está marcado como Isento IE ou Não contribuinte."
         return RedirectResponse(url=f"/nfe/emitir/os/{os_id}", status_code=303)
 
+    chave_ref, erro_ref = _resolver_nfe_referenciada(nfe_referenciada)
+    if erro_ref:
+        request.session["error"] = erro_ref
+        return RedirectResponse(url=f"/nfe/emitir/os/{os_id}", status_code=303)
+
     try:
         numero_nfe = _proximo_numero(empresa, db)
         total = sum(Decimal(str(i.get("preco_unitario", 0) or 0)) * Decimal(str(i.get("quantidade", 0) or 0)) for i in itens_nfe)
@@ -1022,6 +1093,7 @@ def emitir_os_submit(
                 (os.observacao or "").strip()[:_LIMITE_OBSERVACAO_NFE] if incluir_observacao else None
             ) or None,
             suprimir_ibpt=suprimir_ibpt,
+            nfe_referenciada=chave_ref,
         )
         db.add(nfe)
         db.flush()
@@ -1332,6 +1404,7 @@ def emitir_avulsa_form(
     saved_valor_frete = request.session.pop("nfe_avulsa_valor_frete", None)
     saved_transportadora_id = request.session.pop("nfe_avulsa_transportadora_id", None)
     saved_suprimir_ibpt = request.session.pop("nfe_avulsa_suprimir_ibpt", None)
+    saved_nfe_referenciada = request.session.pop("nfe_avulsa_nfe_referenciada", None)
     erro_ie_cliente_id = request.session.pop("nfe_avulsa_erro_ie", None)
 
     # Sem valor salvo (emissao nova): o padrao vem do CFOP — remessa/retorno
@@ -1367,6 +1440,7 @@ def emitir_avulsa_form(
           "saved_valor_frete": saved_valor_frete,
           "saved_transportadora_id": saved_transportadora_id,
           "saved_suprimir_ibpt": saved_suprimir_ibpt,
+          "saved_nfe_referenciada": saved_nfe_referenciada,
           "erro_ie_cliente_id": erro_ie_cliente_id}
     )
 
@@ -1475,6 +1549,7 @@ def emitir_avulsa_submit(
     valor_frete: float = Form(0.0),
     transportadora_id: Optional[str] = Form(None),
     suprimir_ibpt: Optional[bool] = Form(None),
+    nfe_referenciada: str = Form(""),
 ):
     empresa = db.query(Empresa).first()
     if not empresa or not empresa.notaas_api_key:
@@ -1516,6 +1591,18 @@ def emitir_avulsa_submit(
     if frete > 0 and modalidade_frete == 9:
         modalidade_frete = 0
 
+    chave_ref, erro_ref = _resolver_nfe_referenciada(nfe_referenciada)
+    if erro_ref:
+        request.session["error"] = erro_ref
+        return RedirectResponse(url="/nfe/emitir/avulsa", status_code=303)
+    if chave_ref and finalidade in ("devolucao", "credito"):
+        request.session["error"] = (
+            "Em nota de devolução/crédito a NF-e original deve ser referenciada por "
+            "item (<DFeReferenciado>), não no cabeçalho. Deixe o campo de referência "
+            "em branco ou use o fluxo próprio de devolução."
+        )
+        return RedirectResponse(url="/nfe/emitir/avulsa", status_code=303)
+
     ie = _limpar_doc(cliente.inscricao_estadual) if hasattr(cliente, 'inscricao_estadual') else None
     if not ie and not cliente.isento_ie and cliente.indicador_ie != "nao_contribuinte":
         request.session["nfe_avulsa_cliente_id"] = cliente_id
@@ -1537,6 +1624,7 @@ def emitir_avulsa_submit(
         request.session["nfe_avulsa_suprimir_ibpt"] = _resolver_suprimir_ibpt(
             suprimir_ibpt, cfop, empresa
         )
+        request.session["nfe_avulsa_nfe_referenciada"] = nfe_referenciada
         return RedirectResponse(url="/nfe/emitir/avulsa", status_code=303)
 
     itens_nfe = []
@@ -1602,6 +1690,7 @@ def emitir_avulsa_submit(
             transportadora_id=int(transportadora_id) if transportadora_id else None,
             observacoes=observacoes or None,
             suprimir_ibpt=suprimir_ibpt,
+            nfe_referenciada=chave_ref,
             aliquota_federal=empresa.nfe_aliquota_federal or 0.0,
             aliquota_estadual=empresa.nfe_aliquota_estadual or 0.0,
         )
@@ -2234,6 +2323,45 @@ def atualizar_observacoes_nfe(
     return RedirectResponse(url=f"/nfe/{nfe_id}/previa", status_code=303)
 
 
+@router.post("/{nfe_id}/referencia")
+def atualizar_referencia_nfe(
+    request: Request, nfe_id: int, db: Session = Depends(get_db),
+    nfe_referenciada: str = Form(""),
+):
+    """Edita a NF-e de remessa referenciada no cabecalho de um rascunho.
+
+    Separado das observacoes para deixar claro que a chave vira
+    <NFref><refNFe> no XML. Vazio limpa a referencia; nota ja transmitida nao
+    pode ser alterada.
+    """
+    nfe = db.query(NFe).filter(NFe.id == nfe_id).first()
+    if not nfe:
+        request.session["error"] = "NFe não encontrada"
+        return RedirectResponse(url="/nfe", status_code=303)
+    if nfe.status in ("issued", "cancelled"):
+        request.session["error"] = "NFe já transmitida; não é possível alterar a referência."
+        return RedirectResponse(url=f"/nfe/{nfe_id}", status_code=303)
+
+    chave, erro = _resolver_nfe_referenciada(nfe_referenciada)
+    if erro:
+        request.session["error"] = erro
+        return RedirectResponse(url=f"/nfe/{nfe_id}/previa", status_code=303)
+    if chave and (nfe.finalidade or "normal") in ("devolucao", "credito"):
+        request.session["error"] = (
+            "Em nota de devolução/crédito a NF-e original deve ser referenciada por "
+            "item (<DFeReferenciado>), não no cabeçalho."
+        )
+        return RedirectResponse(url=f"/nfe/{nfe_id}/previa", status_code=303)
+
+    nfe.nfe_referenciada = chave
+    db.commit()
+    request.session["message"] = (
+        "NF-e de remessa referenciada atualizada!" if chave
+        else "Referência de NF-e removida."
+    )
+    return RedirectResponse(url=f"/nfe/{nfe_id}/previa", status_code=303)
+
+
 @router.get("/{nfe_id}/editar")
 def editar_nfe_form(request: Request, nfe_id: int, db: Session = Depends(get_db)):
     empresa = db.query(Empresa).first()
@@ -2285,6 +2413,7 @@ def editar_nfe_form(request: Request, nfe_id: int, db: Session = Depends(get_db)
     request.session["nfe_avulsa_valor_frete"] = float(nfe.valor_frete or 0)
     request.session["nfe_avulsa_transportadora_id"] = str(nfe.transportadora_id) if nfe.transportadora_id else None
     request.session["nfe_avulsa_suprimir_ibpt"] = bool(nfe.suprimir_ibpt)
+    request.session["nfe_avulsa_nfe_referenciada"] = nfe.nfe_referenciada or ""
     return RedirectResponse(url=f"/nfe/emitir/avulsa?editar={nfe.id}", status_code=303)
 
 
@@ -2308,6 +2437,7 @@ def editar_nfe_submit(
     valor_frete: Optional[float] = Form(None),
     transportadora_id: Optional[str] = Form(None),
     suprimir_ibpt: bool = Form(False),
+    nfe_referenciada: str = Form(""),
 ):
     empresa = db.query(Empresa).first()
     if not empresa or not empresa.notaas_api_key:
@@ -2368,6 +2498,18 @@ def editar_nfe_submit(
     if transportadora_id is None:
         transportadora_id = nfe.transportadora_id
 
+    chave_ref, erro_ref = _resolver_nfe_referenciada(nfe_referenciada)
+    if erro_ref:
+        request.session["error"] = erro_ref
+        return RedirectResponse(url=f"/nfe/{nfe_id}/editar", status_code=303)
+    if chave_ref and finalidade in ("devolucao", "credito"):
+        request.session["error"] = (
+            "Em nota de devolução/crédito a NF-e original deve ser referenciada por "
+            "item (<DFeReferenciado>), não no cabeçalho. Deixe o campo de referência "
+            "em branco ou use o fluxo próprio de devolução."
+        )
+        return RedirectResponse(url=f"/nfe/{nfe_id}/editar", status_code=303)
+
     ie = _limpar_doc(cliente.inscricao_estadual) if hasattr(cliente, 'inscricao_estadual') else None
     if not ie and not cliente.isento_ie and cliente.indicador_ie != "nao_contribuinte":
         request.session["nfe_avulsa_editar_id"] = nfe_id
@@ -2390,6 +2532,7 @@ def editar_nfe_submit(
         request.session["nfe_avulsa_suprimir_ibpt"] = _resolver_suprimir_ibpt(
             suprimir_ibpt, cfop, empresa
         )
+        request.session["nfe_avulsa_nfe_referenciada"] = nfe_referenciada
         return RedirectResponse(url=f"/nfe/emitir/avulsa?editar={nfe_id}", status_code=303)
 
     itens_nfe = []
@@ -2447,6 +2590,7 @@ def editar_nfe_submit(
         nfe.transportadora_id = int(transportadora_id) if transportadora_id else None
         nfe.observacoes = observacoes or None
         nfe.suprimir_ibpt = _resolver_suprimir_ibpt(suprimir_ibpt, cfop, empresa)
+        nfe.nfe_referenciada = chave_ref
         db.flush()
 
         ok, erro_cobranca = _sincronizar_cobranca_frete_nfe(db, nfe, total - total_antigo)
@@ -2950,6 +3094,7 @@ def transmitir_nfe(request: Request, nfe_id: int, db: Session = Depends(get_db))
             } if getattr(nfe, 'transportadora', None) else None,
             crt=getattr(empresa, 'crt', None),
             suprimir_ibpt=bool(getattr(nfe, 'suprimir_ibpt', False)),
+            nfe_referenciada=getattr(nfe, 'nfe_referenciada', None),
         )
 
         result = emitir_nfe(empresa, payload)

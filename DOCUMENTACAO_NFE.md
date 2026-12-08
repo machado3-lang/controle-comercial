@@ -32,6 +32,7 @@ Principais campos:
 |-------|------|-----------|
 | `numero` / `serie` | int | Numeração da nota (controlada por `empresa.ultimo_numero_nfe`) |
 | `chave_acesso` | str | Chave 44 dígitos (após autorização) |
+| `nfe_referenciada` | str(44) | Chave da NF-e de remessa referenciada no cabeçalho (`<NFref><refNFe>`). Usada no retorno de conserto (CFOP 5916/6916) |
 | `invoice_id` | str | ID interno da NotaAs (usado em consulta/cancelamento/CC-e) |
 | `protocolo` | str | Protocolo SEFAZ |
 | `cliente_id` | FK | Destinatário |
@@ -95,6 +96,29 @@ Inclui: `modelo`, `serie`, `numero`, `finalidade`, `naturezaOperacao`, `destinoO
 "transporte": { "modalidadeFrete": 9 }
 ```
 
+#### NF-e de remessa referenciada (`<NFref><refNFe>`)
+Quando `NFe.nfe_referenciada` está preenchida, o payload recebe:
+
+```json
+"nfesReferenciadas": ["35240112345678000195550010000044751000044751"]
+```
+
+- O contrato da NotaAs (`nfesReferenciadas`, alias `refNFe`) aceita string ou
+  array de chaves de 44 posições. O XML sai com `<NFref><refNFe>` dentro de
+  `<ide>`.
+- Só é enviado para finalidade `normal`, `complementar` ou `ajuste`
+  (códigos 1/2/3). Em **devolução/crédito** (finalidade 4) a NT 2025.002 exige
+  `<DFeReferenciado>` por item (`items[].nfeReferenciada`) e o campo de
+  cabeçalho é omitido.
+- Campo vazio (`NULL`) mantém o payload idêntico ao anterior — nenhuma nota de
+  venda ou OS existente muda de comportamento.
+- A chave é validada como 44 caracteres alfanuméricos (a NT Conjunta 2025.001
+  admite CNPJ alfanumérico nas posições 7–20). Separadores usuais são
+  removidos.
+- Na UI: campo manual + seletor das NF-e recebidas (`/nfe/recebidas/opcoes`)
+  nos formulários de OS, avulsa e na prévia. A referência também aparece no
+  detalhe da nota.
+
 #### Cobrança / duplicatas (`<cobr>` do XML)
 O contrato da NotaAs é **exatamente** este (nomes divergentes são ignorados em
 silêncio: o XML sai com `<fat>` e **nenhum** `<dup>`/`<dVenc>`):
@@ -141,6 +165,8 @@ silêncio: o XML sai com `<fat>` e **nenhum** `<dup>`/`<dVenc>`):
 | GET | `/nfe/distribuicao` | Distribuição DF-e (emitidas + recebidas) |
 | POST | `/nfe/importar-xml`, `/importar-chave` | Importar NF-e |
 | GET | `/nfe/recebidas` | NF-e recebidas (somos destinatário) |
+| GET | `/nfe/recebidas/opcoes` | JSON das NF-e recebidas para o seletor de referência |
+| POST | `/nfe/{id}/referencia` | Edita/limpa a chave da NF-e de remessa referenciada |
 | POST | `/nfe/webhook` | Webhook NotaAs (atualiza status) |
 
 ---

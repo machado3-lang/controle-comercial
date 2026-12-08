@@ -38,6 +38,12 @@
                 <p class="text-xs text-slate-500">Chave de Acesso</p>
                 <p class="text-xs text-slate-300 break-all">{{ nfe.chave_acesso or 'Aguardando emissão...' }}</p>
             </div>
+            {% if nfe.nfe_referenciada %}
+            <div class="p-3 bg-slate-800/40 rounded-xl">
+                <p class="text-xs text-slate-500">NF-e de Remessa Referenciada</p>
+                <p class="text-xs text-slate-300 break-all">{{ nfe.nfe_referenciada }}</p>
+            </div>
+            {% endif %}
             {% if nfe.data_emissao %}
             <div class="p-3 bg-slate-800/40 rounded-xl">
                 <p class="text-xs text-slate-500">Data Emissão</p>

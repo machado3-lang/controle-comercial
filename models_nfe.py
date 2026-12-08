@@ -15,6 +15,11 @@ class NFe(Base):
     numero = Column(Integer, nullable=False)
     serie = Column(Integer, nullable=False, default=1)
     chave_acesso = Column(String(50), nullable=True)
+    # Chave (44 posicoes) da NF-e de remessa que esta nota referencia no
+    # cabecalho (<ide><NFref><refNFe>). Usada no retorno de mercadoria recebida
+    # para conserto (CFOP 5916/6916, finalidade normal). Fica NULL nas notas
+    # que nao referenciam outra NF-e.
+    nfe_referenciada = Column(String(44), nullable=True)
     protocolo = Column(String(50), nullable=True)
     destinatario_nome = Column(String(200), nullable=True)
     destinatario_cpf_cnpj = Column(String(20), nullable=True)
