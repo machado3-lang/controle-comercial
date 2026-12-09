@@ -5,7 +5,7 @@
     <i data-lucide="building-2" class="w-6 h-6 inline me-2"></i> {{ 'Editar' if fornecedor else 'Novo' }} Fornecedor
 </h4>
 
-<form method="post" id="fornecedorForm" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+<form method="post" id="fornecedorForm" action="{{ '/fornecedores/%s/editar'|format(fornecedor.id) if fornecedor else '/fornecedores/novo' }}" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="confirmar_duplicado" id="confirmarDuplicado" value="">
     <input type="hidden" name="next" id="nextUrl" value="">
@@ -53,8 +53,8 @@
         </div>
         <div class="grid grid-cols-4 gap-3 mb-3">
             <div class="col-span-2">
-                <label class="form-label text-cyan-300">CPF/CNPJ</label>
-                <input type="text" class="form-control bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50 w-full" name="cpf_cnpj" value="{{ fornecedor.cpf_cnpj if fornecedor else '' }}" maxlength="{{ '14' if (fornecedor and fornecedor.tipo_pessoa == 'fisica') else '18' }}">
+                <label class="form-label text-cyan-300">CPF/CNPJ{{ ' *' if not fornecedor }}</label>
+                <input type="text" class="form-control bg-slate-900/60 border border-slate-800/80 rounded-xl text-slate-100 focus:border-cyan-500/50 w-full" name="cpf_cnpj" {{ 'required' if not fornecedor }} value="{{ fornecedor.cpf_cnpj if fornecedor else '' }}" maxlength="{{ '14' if (fornecedor and fornecedor.tipo_pessoa == 'fisica') else '18' }}">
                 <input type="hidden" name="data_sincronizacao" id="dataSincronizacao" value="{{ fornecedor.data_sincronizacao.strftime('%Y-%m-%d %H:%M') if fornecedor and fornecedor.data_sincronizacao else '' }}">
             </div>
             <div>
@@ -174,12 +174,10 @@
             <a href="/transportadoras" class="text-cyan-400 hover:underline text-sm">Ver transportadoras</a>
         </div>
         {% else %}
-        <form action="/transportadoras/criar-de-fornecedor" method="post" class="inline-flex items-center gap-3">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="fornecedor_id" value="{{ fornecedor.id }}">
-            <button type="submit" class="flex items-center px-3 py-2 text-sm bg-gradient-to-r from-cyan-500 to-indigo-600 text-white rounded-xl font-medium transition-all shadow-lg shadow-cyan-500/10"><i data-lucide="truck" class="w-4 h-4 me-1"></i> Registrar como Transportadora</button>
+        <div class="inline-flex items-center gap-3">
+            <button type="submit" form="formTransportadora" class="flex items-center px-3 py-2 text-sm bg-gradient-to-r from-cyan-500 to-indigo-600 text-white rounded-xl font-medium transition-all shadow-lg shadow-cyan-500/10"><i data-lucide="truck" class="w-4 h-4 me-1"></i> Registrar como Transportadora</button>
             <span class="text-xs text-slate-500">Cria uma transportadora vinculada a este fornecedor (não duplica o cadastro).</span>
-        </form>
+        </div>
         {% endif %}
     </div>
     {% endif %}
@@ -189,6 +187,18 @@
         <a href="/fornecedores" class="px-4 py-2 border border-slate-800/80 rounded-xl text-slate-300 hover:bg-slate-800/50 transition">Cancelar</a>
     </div>
 </form>
+
+{% if fornecedor %}
+{% if not (fornecedor.transportadoras and fornecedor.transportadoras[0]) %}
+{# Formulário separado (fora do formulário principal) para registrar como transportadora.
+   Não pode ficar dentro do #fornecedorForm: formulários aninhados são inválidos e o
+   navegador fecha o formulário principal antes do botão Salvar, anulando o clique. #}
+<form id="formTransportadora" method="post" action="/transportadoras/criar-de-fornecedor" class="hidden">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="fornecedor_id" value="{{ fornecedor.id }}">
+</form>
+{% endif %}
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
@@ -232,10 +242,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (d.existe && String(d.id) !== String(meuId)) {
                         mostrarDuplicadoCNPJ(d);
                     } else {
-                        form.submit();
+                        HTMLFormElement.prototype.submit.call(form);
                     }
                 })
-                .catch(() => form.submit());
+                .catch(() => HTMLFormElement.prototype.submit.call(form));
         });
     }
 
@@ -380,7 +390,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function cadastrarDuplicado() {
         if (_modalDuplicado) _modalDuplicado.hide();
         document.getElementById('confirmarDuplicado').value = '1';
-        document.getElementById('fornecedorForm').submit();
+        HTMLFormElement.prototype.submit.call(document.getElementById('fornecedorForm'));
     }
     window.confirmarRevisaoCNPJ = confirmarRevisaoCNPJ;
     window.cancelarRevisaoCNPJ = cancelarRevisaoCNPJ;
